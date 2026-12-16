@@ -7,6 +7,7 @@ import com.udaan.udaan_backend.controller.OpportunityController;
 import com.udaan.udaan_backend.controller.OrganizationProfileController;
 import com.udaan.udaan_backend.controller.SavedOpportunityController;
 import com.udaan.udaan_backend.controller.UserController;
+import com.udaan.udaan_backend.entity.User;
 import com.udaan.udaan_backend.repository.UserRepository;
 import com.udaan.udaan_backend.security.JwtAuthenticationFilter;
 import com.udaan.udaan_backend.security.JwtService;
@@ -23,9 +24,16 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.web.cors.CorsConfiguration;
+
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -152,5 +160,65 @@ class Phase2SecurityAndApiWebTest {
                             .header("Access-Control-Request-Method", "POST"))
                     .andExpect(status().isForbidden());
         }
+    }
+
+    @Test
+    void corsAllowsMiniudaanVercelAndLocalhost5173ForRegisterAndLoginAndRejectsUnknownOrigins() throws Exception {
+        User savedSinger = new User();
+        savedSinger.setFullName("Ananya Verma");
+        savedSinger.setEmail("ananya@example.com");
+        savedSinger.setRole("SINGER");
+        when(userService.registerUser(any())).thenReturn(savedSinger);
+
+        for (String origin : List.of("https://miniudaan.vercel.app", "http://localhost:5173")) {
+            for (String authEndpoint : List.of("/api/users/register", "/api/users/login")) {
+                mockMvc.perform(options(authEndpoint)
+                                .header("Origin", origin)
+                                .header("Access-Control-Request-Method", "POST")
+                                .header("Access-Control-Request-Headers", "Authorization, Content-Type"))
+                        .andExpect(status().isOk())
+                        .andExpect(header().string("Access-Control-Allow-Origin", origin));
+            }
+        }
+
+        mockMvc.perform(post("/api/users/register")
+                        .header("Origin", "https://miniudaan.vercel.app")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fullName\":\"Ananya Verma\",\"email\":\"ananya@example.com\",\"password\":\"secret123\",\"role\":\"SINGER\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Access-Control-Allow-Origin", "https://miniudaan.vercel.app"))
+                .andExpect(jsonPath("$.role").value("SINGER"));
+
+        for (String authEndpoint : List.of("/api/users/register", "/api/users/login")) {
+            mockMvc.perform(options(authEndpoint)
+                            .header("Origin", "https://unknown-site.example.com")
+                            .header("Access-Control-Request-Method", "POST"))
+                    .andExpect(status().isForbidden())
+                    .andExpect(header().doesNotExist("Access-Control-Allow-Origin"));
+        }
+
+        mockMvc.perform(post("/api/users/register")
+                        .header("Origin", "https://unknown-site.example.com")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fullName\":\"Ananya Verma\",\"email\":\"ananya@example.com\",\"password\":\"secret123\",\"role\":\"SINGER\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(header().doesNotExist("Access-Control-Allow-Origin"));
+    }
+
+    @Test
+    void securityConfigNormalizesCorsOriginsByTrimmingWhitespaceAndTrailingSlashes() {
+        SecurityConfig customConfig = new SecurityConfig(
+                null,
+                "  https://miniudaan.vercel.app/ , http://localhost:5173/// , * ,  "
+        );
+
+        CorsConfiguration cors = customConfig.corsConfigurationSource()
+                .getCorsConfiguration(new MockHttpServletRequest("GET", "/api/users/register"));
+
+        assertNotNull(cors);
+        assertEquals(
+                List.of("https://miniudaan.vercel.app", "http://localhost:5173"),
+                cors.getAllowedOrigins()
+        );
     }
 }

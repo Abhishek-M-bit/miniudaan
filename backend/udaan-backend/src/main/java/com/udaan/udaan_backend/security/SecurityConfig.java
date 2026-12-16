@@ -34,11 +34,20 @@ public class SecurityConfig {
 
     public SecurityConfig(
             JwtAuthenticationFilter jwtAuthenticationFilter,
-            @Value("${udaan.cors.allowed-origins:http://localhost:5173}") String allowedOriginsCsv) {
+            @Value("${udaan.cors.allowed-origins:http://localhost:5173,https://miniudaan.vercel.app}") String allowedOriginsCsv) {
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
-        this.allowedOrigins = Arrays.stream(allowedOriginsCsv.split(","))
+        this.allowedOrigins = normalizeAllowedOrigins(allowedOriginsCsv);
+    }
+
+    static List<String> normalizeAllowedOrigins(String allowedOriginsCsv) {
+        if (allowedOriginsCsv == null || allowedOriginsCsv.isBlank()) {
+            return List.of();
+        }
+        return Arrays.stream(allowedOriginsCsv.split(","))
                 .map(String::trim)
-                .filter(origin -> !origin.isEmpty())
+                .map(origin -> origin.replaceAll("/+$", ""))
+                .filter(origin -> !origin.isEmpty() && !"*".equals(origin))
+                .distinct()
                 .toList();
     }
 
