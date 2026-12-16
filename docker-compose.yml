@@ -1,0 +1,63 @@
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: udaan-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: udaan_db
+      MYSQL_USER: ${SPRING_DATASOURCE_USERNAME:-udaan_app}
+      MYSQL_PASSWORD: ${UDAAN_DB_PASSWORD:?Set UDAAN_DB_PASSWORD in your root .env file}
+      MYSQL_ROOT_PASSWORD: ${UDAAN_MYSQL_ROOT_PASSWORD:?Set UDAAN_MYSQL_ROOT_PASSWORD in your root .env file}
+    ports:
+      - "3306:3306"
+    volumes:
+      - udaan_mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p$$MYSQL_ROOT_PASSWORD"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend/udaan-backend
+    container_name: udaan-backend
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/udaan_db
+      SPRING_DATASOURCE_USERNAME: ${SPRING_DATASOURCE_USERNAME:-udaan_app}
+      UDAAN_DB_PASSWORD: ${UDAAN_DB_PASSWORD:?Set UDAAN_DB_PASSWORD in your root .env file}
+      UDAAN_JWT_SECRET: ${UDAAN_JWT_SECRET:?Set UDAAN_JWT_SECRET (min 32-byte Base64) in your root .env file}
+      UDAAN_CORS_ALLOWED_ORIGINS: ${UDAAN_CORS_ALLOWED_ORIGINS:-http://localhost:5173}
+      UDAAN_STORAGE_PROVIDER: ${UDAAN_STORAGE_PROVIDER:-local}
+      UDAAN_UPLOAD_DIR: /var/lib/udaan/uploads/portfolio
+      UDAAN_S3_ENDPOINT: ${UDAAN_S3_ENDPOINT:-}
+      UDAAN_S3_REGION: ${UDAAN_S3_REGION:-us-east-1}
+      UDAAN_S3_BUCKET: ${UDAAN_S3_BUCKET:-}
+      UDAAN_S3_ACCESS_KEY: ${UDAAN_S3_ACCESS_KEY:-}
+      UDAAN_S3_SECRET_KEY: ${UDAAN_S3_SECRET_KEY:-}
+      UDAAN_S3_PATH_STYLE_ACCESS: ${UDAAN_S3_PATH_STYLE_ACCESS:-true}
+      UDAAN_S3_KEY_PREFIX: ${UDAAN_S3_KEY_PREFIX:-}
+    ports:
+      - "8080:8080"
+    volumes:
+      - udaan_media_data:/var/lib/udaan/uploads/portfolio
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8080/api}
+    container_name: udaan-frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "5173:80"
+
+volumes:
+  udaan_mysql_data:
+  udaan_media_data:
